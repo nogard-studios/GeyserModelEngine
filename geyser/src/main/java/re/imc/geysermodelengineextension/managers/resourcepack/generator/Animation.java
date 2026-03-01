@@ -80,10 +80,45 @@ public class Animation {
                 }
             }
 
+            fixCatmullromKeyframes(animation);
             newAnimations.add("animation." + modelId + "." + element.getKey().replace(" ", "_"), element.getValue());
         }
 
         json.add("animations", newAnimations);
+    }
+
+    /**
+     * Fixes catmullrom keyframes that are missing "pre" values.
+     * Bedrock requires "pre" for proper catmullrom interpolation - without it,
+     * models can flicker or become invisible during animation playback.
+     * See: https://github.com/JannisX11/blockbench/issues/967
+     */
+    private void fixCatmullromKeyframes(JsonObject animation) {
+        if (!animation.has("bones")) return;
+
+        JsonObject bones = animation.get("bones").getAsJsonObject();
+        for (Map.Entry<String, JsonElement> boneEntry : bones.entrySet()) {
+            if (!boneEntry.getValue().isJsonObject()) continue;
+            JsonObject bone = boneEntry.getValue().getAsJsonObject();
+
+            for (String channelName : new String[]{"position", "rotation", "scale"}) {
+                if (!bone.has(channelName)) continue;
+                JsonElement channelElem = bone.get(channelName);
+                if (!channelElem.isJsonObject()) continue;
+
+                JsonObject channel = channelElem.getAsJsonObject();
+                for (Map.Entry<String, JsonElement> keyframe : channel.entrySet()) {
+                    if (!keyframe.getValue().isJsonObject()) continue;
+                    JsonObject kf = keyframe.getValue().getAsJsonObject();
+
+                    if (kf.has("lerp_mode") && "catmullrom".equals(kf.get("lerp_mode").getAsString())) {
+                        if (!kf.has("pre") && kf.has("post")) {
+                            kf.add("pre", kf.get("post").deepCopy());
+                        }
+                    }
+                }
+            }
+        }
     }
 
     public void addHeadBind(Geometry geometry) {
